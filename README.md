@@ -297,4 +297,111 @@ cd server && ./gradlew test
 | Border Radius (Phone) | `42px` |
 | Font | SF Pro Display / Pretendard |
 
+> 디자인 토큰은 `app/src/main/java/com/example/travelplanner/ui/theme/Color.kt` 에 정의되어 있다. 새로운 색을 만들지 말고 항상 토큰을 import 해서 사용한다.
 
+---
+
+## 🧑‍💻 코딩 컨벤션
+
+> **여러 명이 같이 개발하므로 충돌·중복 의존성·패턴 일관성 깨짐을 방지하기 위해 아래 규칙을 따른다.**
+> Claude/Cursor 같은 AI 코딩 도구에 작업 지시할 때도 이 컨벤션을 함께 첨부할 것.
+
+### 1. 패키지 / 폴더 구조
+
+```
+com.example.travelplanner
+├── auth/         로그인·회원가입
+├── chat/         AI 채팅 + 결과 화면 (예정)
+├── result/       비행기·숙소·관광지 결과 카드 (예정)
+├── home/         메인 화면 (예정)
+├── community/    커뮤니티 (예정)
+├── gps/          GPS 주변 추천 (예정)
+├── saved/        저장한 여행 (예정)
+├── profile/      프로필 (예정)
+├── ui/
+│   ├── theme/    Color, Theme, Type
+│   └── components/  공통 Composable (Button, Card 등)
+├── data/         (도입 시) Retrofit, Room, Repository
+└── domain/       (도입 시) UseCase, 도메인 모델
+```
+
+**규칙**
+- 한 기능은 한 패키지에. 다른 기능 패키지를 직접 import 하지 말고, 공통은 `ui/components` 또는 `domain/` 으로 추출한다.
+- 화면 단위 Composable 파일은 `XxxScreen.kt`, ViewModel 은 `XxxViewModel.kt`, 상태는 `XxxState.kt`.
+
+### 2. 의존성 관리 (중요!)
+
+**모든 라이브러리는 `gradle/libs.versions.toml` 에 등록한 후 `libs.xxx` 로만 참조한다.**
+
+```kotlin
+// ❌ 금지 — 직접 좌표 작성
+implementation("com.squareup.retrofit2:retrofit:2.11.0")
+
+// ✅ 올바름 — 카탈로그 키 사용
+implementation(libs.retrofit)
+```
+
+**라이브러리 추가 절차**
+1. `libs.versions.toml` 의 `[versions]` 에 버전 추가
+2. `[libraries]` 에 키 등록 (`-` 구분, 예: `retrofit-converter-moshi`)
+3. `app/build.gradle.kts` 에 `implementation(libs.xxx)` 추가
+4. `docs/IMPLEMENTATION.md` 의 해당 기능 섹션에 *왜 추가했는지* 기록
+
+**버전 충돌 회피**
+- AndroidX Compose 관련은 항상 `platform(libs.androidx.compose.bom)` 을 통해 BOM 으로 관리. 개별 버전 명시 금지.
+- 같은 라이브러리를 `compileOnly` / `runtimeOnly` / `implementation` 등 여러 모드로 동시 추가 금지.
+- 한 패키지(예: kotlinx-coroutines)에서 여러 아티팩트를 쓸 때는 같은 `version.ref` 를 공유하도록 등록.
+
+### 3. 시크릿 / API 키
+
+- 절대 코드에 하드코딩 금지. **`local.properties` → `BuildConfig` 주입** 패턴을 사용한다.
+- `app/build.gradle.kts` 에서 `buildConfigField` 로 노출, 코드에서는 `BuildConfig.FOO` 로 접근.
+- `local.properties` 는 `.gitignore` 에 포함되어야 한다.
+- 새 시크릿을 추가할 때는 `local.properties` 에 빈 값으로 라인을 추가하고, 발급 절차를 `docs/` 에 마크다운으로 정리한다 (예: `SETUP_GOOGLE_SIGNIN.md`).
+
+### 4. UI / Compose 규칙
+
+- **다크 테마 고정**. `lightColorScheme` / `dynamicColor` 사용 금지. 색은 항상 `ui/theme/Color.kt` 의 토큰만 사용.
+- **하드코딩 금지**: `Color(0xFF...)` 직접 작성 금지. 새 색이 필요하면 먼저 `Color.kt` 에 추가.
+- **상태 호이스팅**: `XxxScreen` 은 ViewModel 을 직접 받고, 실제 UI 는 `XxxScreenContent(state, onEvent...)` stateless Composable 로 분리해 `@Preview` 가능하게 만든다.
+- **`@Preview` 필수**: 화면 단위 Composable 은 항상 Preview 를 함께 작성한다 (다크 배경 `0xFF0B0B1A`).
+- **`Modifier` 는 인자 끝**, 기본값 `Modifier`. 외부에서 주입 가능하게.
+- **단위는 항상 `.dp` / `.sp`**. `px` 직접 사용 금지.
+- 폰트 사이즈, 간격은 가능하면 디자인 토큰화 (현재는 inline 허용, 패턴 굳어지면 `Type.kt` / `Spacing.kt` 로 추출 예정).
+
+### 5. 상태 관리 / 비동기
+
+- 화면 상태는 `data class XxxUiState` + `MutableStateFlow<XxxUiState>` 로 단일화.
+- ViewModel 안에서만 `_uiState.update { ... }` 호출, 외부엔 `StateFlow` (read-only) 만 노출.
+- 외부 IO (네트워크, Credential Manager 등) 는 모두 `suspend fun` 으로 작성, ViewModel 에서 `viewModelScope.launch` 로 실행.
+- 컨텍스트가 필요한 SDK 는 별도 클래스로 래핑 (예: `GoogleAuthClient`) — ViewModel 에 안드로이드 SDK 의존을 누설하지 않는다.
+
+### 6. 네이밍
+
+| 대상 | 규칙 | 예 |
+|---|---|---|
+| 클래스 / Composable | PascalCase | `LoginScreen`, `AuthViewModel` |
+| 함수 / 변수 | camelCase | `signInWithGoogle`, `passwordVisible` |
+| 상수 | UPPER_SNAKE_CASE 또는 PascalCase (Compose 토큰) | `GOOGLE_WEB_CLIENT_ID`, `BgDeep` |
+| 파일 | 클래스명과 동일 | `LoginScreen.kt` |
+| Composable 함수 | 명사 또는 명사구 (PascalCase) | `GradientButton`, `AppLogo` |
+| 콜백 함수 | `on` 접두 + 사건 | `onSignInSuccess`, `onEmailChange` |
+
+### 7. 커밋 / PR
+
+- 기능 단위 브랜치: `feat/login`, `feat/chat`, `fix/login-validation`
+- 커밋 메시지는 **한 줄 한국어** 가능, 하지만 동사로 시작: `로그인 화면 추가`, `Credential Manager 폴백 추가`
+
+### 8. AI 코딩 도구 사용 시 권장 프롬프트 헤더
+
+```text
+이 프로젝트는 Kotlin + Jetpack Compose Android 앱이다.
+README.md 의 "코딩 컨벤션" 섹션과 docs/IMPLEMENTATION.md 의 기존 구현을 반드시 따른다.
+- 의존성은 gradle/libs.versions.toml 에 등록 후 libs.xxx 로 참조
+- 색은 ui/theme/Color.kt 토큰만 사용 (하드코딩 금지)
+- 화면 = XxxScreen.kt + XxxViewModel.kt + XxxUiState
+- 다크 테마 고정 (lightColorScheme / dynamicColor 사용 금지)
+- 새 기능 추가 시 docs/IMPLEMENTATION.md 에 섹션 추가
+```
+
+---
